@@ -5,3 +5,9 @@ Development source patch for [OpenClaw 2026.12.10](https://github.com/openclaw/o
 The patch inserts a temporary policy editor after the device measurements. It starts Off. Select Personal to preview a 15-minute idle delay or Always-on to ignore activity. The output is a proposed policy, not a saved setting. Drafts live in the details component only. No telemetry collection, remote writes, or execution changes. The adjacent TypeScript file is the same helper embedded in the patch, provided for Node tests.
 
 Checked against individual upstream files: patch application, syntax and policy tests. Not built, typechecked or browser-tested in a full OpenClaw checkout. Next: test keyboard navigation and device switches in a development build, bind profiles to authenticated owner-scoped configuration, and add a read-only placement observer. Activity enforcement requires a local worker signal, same-host acknowledgement and explicit support for pausing the workload. The UI refresh interval is not a pause mechanism.
+
+## Local owner-to-observer experiment
+
+Run node --test --test-isolation=none *.test.mjs native-check.mjs owner-check.mjs with the pinned distribution. The Systems draft helper feeds a separate synthetic SQLite store scoped to a test Gateway, owner and authorized device. Revisions survive Off to reject stale updates. ownerShadow resolves IDs to per-frame ordinals before replay; mixed Off, inaccessible or missing settings disable comparison for the whole frame. Native order and retries stay unchanged. Only fake IDs and synthetic callbacks are supported.
+
+This does not add a Gateway method or connect the browser. A real implementation must bind identity from authenticated server context and canonical environment IDs, validate current permissions and revision at save, refresh a bounded cache outside dispatch, invalidate on reconnect/revocation, and expose an approved read-only observation event. Never run synchronous SQLite on the dispatch path.
