@@ -20,7 +20,7 @@ function compile(name,symbol,bindings){
  return Function(...Object.keys(bindings),'"use strict";\n'+js+'\nreturn '+symbol)(...Object.values(bindings))
 }
 const editor=compile('balance-client.ts','createBalanceEditor',{previewPolicy})
-const owner=()=>({authenticatedUserProfile:{profileId:'gateway-owner'},isDeviceTokenAuth:true,
+const owner=()=>({recoveryScope:'synthetic-hello-scope',authenticatedUserProfile:{profileId:'gateway-owner'},isDeviceTokenAuth:true,
  internal:{authenticatedOperator:true,authenticatedControlUi:true,controlUiAdmin:true}})
 const device='node:one', personal={mode:'personal',idleMinutes:19},always={mode:'always-on'}
 const set={device,expected:0,policy:personal}

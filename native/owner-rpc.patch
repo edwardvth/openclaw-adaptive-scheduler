@@ -167,7 +167,7 @@
 +          client.internal?.authenticatedOperator !== true ||
 +          client.internal.authenticatedControlUi !== true || client.internal.controlUiAdmin !== true ||
 +          client.internal.syntheticClient || client.internal.agentRuntimeIdentity ||
-+          client.isDeviceTokenAuth !== true || client.recoveryScope ||
++          client.isDeviceTokenAuth !== true ||
 +          client.authenticatedUserProfile?.profileId !== GATEWAY_OWNER_PROFILE_ID ||
 +          options.hasCurrentClientAuthority?.() !== true || options.signal?.aborted) {
 +        throw new Refused();

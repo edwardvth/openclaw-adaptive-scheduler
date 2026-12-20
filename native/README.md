@@ -4,7 +4,7 @@ Development source patch for [OpenClaw 2026.12.10](https://github.com/openclaw/o
 
 The patch inserts a temporary policy editor after the device measurements. It starts Off. Select Personal to preview a 15-minute idle delay or Always-on to ignore activity. The output is a proposed policy, not a saved setting. Drafts live in the details component only. No telemetry collection, remote writes, or execution changes. The adjacent TypeScript file is the same helper embedded in the patch, provided for Node tests.
 
-Checked against individual upstream files: patch application, syntax and policy tests. Not built, typechecked or browser-tested in a full OpenClaw checkout. Next: test keyboard navigation and device switches in a development build, bind profiles to authenticated owner-scoped configuration, and add a read-only placement observer. Activity enforcement requires a local worker signal, same-host acknowledgement and explicit support for pausing the workload. The UI refresh interval is not a pause mechanism.
+The preview alone does not persist settings. See the owner RPC follow-on and full-source verification below. Activity enforcement requires a local worker signal, same-host acknowledgement and explicit support for pausing the workload. The UI refresh interval is not a pause mechanism.
 
 ## Local owner-to-observer experiment
 
@@ -32,7 +32,7 @@ The hash-pinned Auto selector, grant wrapper, authorization composition and retr
 
 ## Owner RPC follow-on (review only)
 
-Apply systems.patch then owner-rpc.patch with `patch --batch --fuzz=0 -p1` in disposable development sources at 0f68edcaed4adacaf1ce2df4d887bf603949b664. Reverse in opposite order. Verified on individual upstream files, not a full build. Load replaces a draft. Save requires a loaded revision and the same device and connection; conflict requires reload. No execution changes.
+Apply systems.patch then owner-rpc.patch with `patch --batch --fuzz=0 -p1` in disposable development sources at 0f68edcaed4adacaf1ce2df4d887bf603949b664. Reverse in opposite order. Verified on the full source archive below. Load replaces a draft. Save requires a loaded revision and the same device and connection; conflict requires reload. No execution changes.
 
 The appended node.balance.get and node.balance.set descriptors require operator.admin and profile access; set uses control-plane throttling. Both require current, server-attested Control UI admin, device-token authentication and canonical Gateway owner profile. Shared-token-only connections are unsupported. See [admission](https://github.com/openclaw/openclaw/blob/0f68edcaed4adacaf1ce2df4d887bf603949b664/src/gateway/server/ws-connection/connect-session.ts) and [owner attribution](https://github.com/openclaw/openclaw/blob/0f68edcaed4adacaf1ce2df4d887bf603949b664/src/gateway/gateway-owner-profile.ts). This checks the Gateway owner profile, not separately verified human identity. Review attribution before adoption.
 
@@ -40,4 +40,25 @@ Only gateway or currently paired nodes qualify. One bounded work-balance-<device
 
 Run `node --test --test-isolation=none *.test.mjs native-check.mjs owner-check.mjs native/owner-rpc.test.mjs` with Node 24 and the pinned distribution. Tests execute the two added TS module bodies with substituted imports. Real installed fs-safe JSON and sidecar locks operate on temporary files; Gateway admission, pairing, lock wrapper, mutation authority and transport are fixtures. Cases include anonymous and non-owner rejection, spoofing, revocation, handler recreation, concurrent writes, stale revisions and damaged state.
 
-Under the same guard as the Solid test, run `node native/solid/rpc-source.mjs /path/to/patched-samples > "$PRIVATE_TMP/entry.tsx"` then `node native/solid/rpc-check.mjs "$PRIVATE_TMP/entry.tsx"` with a private scratch directory. Edge 159 passed actual patched controls with a mock controller/transport. No full application typecheck, real Gateway handshake or authenticated end-to-end restart yet. Review pairing lifecycle and policy before any deployment.
+Under the same guard as the Solid test, run `node native/solid/rpc-source.mjs /path/to/patched-samples > "$PRIVATE_TMP/entry.tsx"` then `node native/solid/rpc-check.mjs "$PRIVATE_TMP/entry.tsx"` with a private scratch directory. Edge 159 passed actual patched controls with a mock controller/transport. The separate native integration test below uses real WebSockets. Review pairing lifecycle and policy before any deployment.
+
+## Full-source verification (isolated, not deployed)
+
+Source: [pinned GitHub archive](https://codeload.github.com/openclaw/openclaw/tar.gz/0f68edcaed4adacaf1ce2df4d887bf603949b664). GitHub reported a verified commit; matched the archive filename and ETag to the pinned URL. Observed archive SHA-256: `858b7cfff3c2d27149f4f6b3adee5ad37d554320848359193d090aa791edd43b`. Windows x64, Node 24.23.0, pnpm 12.15.0.
+
+Use a disposable working directory, private temporary HOME/USERPROFILE, separate OPENCLAW_HOME, OPENCLAW_STATE_DIR and OPENCLAW_CONFIG_PATH, and a clean environment without inherited credentials. Use the resource guard for installation, builds and tests. From the extracted root, with LAB pointing to this repo's native directory:
+
+```sh
+git -c core.autocrlf=false apply "$LAB/systems.patch"
+git -c core.autocrlf=false apply "$LAB/owner-rpc.patch"
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm tsgo:ui
+pnpm tsgo:core
+pnpm --dir ui run build
+cp "$LAB/awb.gateway.test.ts" src/gateway/awb.gateway.test.ts
+OPENCLAW_TEST_MINIMAL_GATEWAY=1 pnpm exec vitest run --config test/vitest/vitest.gateway-core.config.ts --maxWorkers 1 --reporter verbose src/gateway/awb.gateway.test.ts
+```
+
+The Control UI build emitted one JS chunk containing node.balance.set. The Gateway test uses the upstream isolated minimal server harness and an ephemeral loopback port. It rejects unauthenticated connection and shared-only profile reads, signs in again using the newly issued device token, rejects an unpaired node, writes Personal (18 minutes) on the Gateway, rejects stale writes, approves a synthetic paired node via the upstream helpers and saves Always-on there. It closes the server, starts a new server in the same test process, reconnects using the test device and reads both profiles back.
+
+The first authenticated run caught a real bug: [connect-hello.ts](https://github.com/openclaw/openclaw/blob/0f68edcaed4adacaf1ce2df4d887bf603949b664/src/gateway/server/ws-connection/connect-hello.ts) derives recoveryScope for ordinary authenticated operators. It is not a restricted-mode flag. The corrected handler ignores that field and still requires current authorization, device-token authentication, Control UI admin and the canonical owner profile. This exercised default owner attribution, not a separate named non-owner login (denial covered with fixtures). No real worker, process-level restart, full browser-to-Gateway navigation, live dispatch or pause enforcement was tested.
