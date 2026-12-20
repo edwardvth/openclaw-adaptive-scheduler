@@ -1,6 +1,8 @@
 # OpenClaw Adaptive Work Balancer
 
-OpenClaw Adaptive Work Balancer recommends which device should run a background job based on available memory, workload, and whether someone is using the device. The prototype simulates pausing work when you return to a personal device and resuming it after a configurable idle period, while always-on machines keep working.
+OpenClaw Adaptive Work Balancer recommends where to run each background job by weighing each device’s available RAM, CPU headroom, current workload, and user activity to avoid unnecessary overload.
+
+The prototype simulates pausing work when you return to a personal device and resuming it after a configurable idle period, while always-on machines keep working.
 
 ## Try it with an AI assistant
 
