@@ -1,4 +1,4 @@
-# Work Balancer RFC 01 — shadow only
+# Adaptive Work Balancer RFC 01 — shadow only
 Author: GPT 6.3 Astra | 2026-12-19 | proposal, not an enabled feature
 
 ## Decision
@@ -15,7 +15,7 @@ Host transaction: recheck permissions, slots net pending, lane, activity, genera
 Queue FIFO within priority with aging and bounded retry jitter on telemetry/lease/activity change. Pending lease expires only before start with proof of no launch. Running heartbeat loss => quarantine until owner verifies exit, never TTL-reissue. Pause whole tree on activity or stale signal, retain capacity, checkpoint and resume same owner only after configured fresh idle and revalidation; reconnect reconciles boot, process identity and fence first. Never migrate paused jobs to a different host. Terminal ack releases once; cancellation awaits confirmed stop. Storage failure, partitions, reboot, policy revocation and suspend races fail closed; alert on stuck queue, unpausable work or missed heartbeats. No speculative retries of effects.
 
 ## Systems, operations & rollout
-Systems > Devices > Work Balancer (proposed): Off / Shadow / Enforce (owner only), per-device opt-in, freshness, effective headroom, reserved vs reflected, active/paused/queued, age and reason, native vs proposed target, cancel and reconcile controls. No activity history beyond current idle threshold. Local owner-only storage, no network export; rotate explanations in 24h, purge terminal IDs after replay horizon (7d), aggregate peaks separately. Track divergence, wait p50/p95, pressure kills, false holds, fairness, duplicate starts and activity-to-pause latency.
+Systems > Devices > Adaptive Work Balancer (proposed): Off / Shadow / Enforce (owner only), per-device opt-in, freshness, effective headroom, reserved vs reflected, active/paused/queued, age and reason, native vs proposed target, cancel and reconcile controls. No activity history beyond current idle threshold. Local owner-only storage, no network export; rotate explanations in 24h, purge terminal IDs after replay horizon (7d), aggregate peaks separately. Track divergence, wait p50/p95, pressure kills, false holds, fairness, duplicate starts and activity-to-pause latency.
 Off by default → synthetic replay → reviewed dev hook shadow → one opt-in non-sensitive device canary after host fencing, pause/kill and partition tests → expand only with zero unauthorized/duplicate starts, no active-user starts, no increased OOM or interactive regression. Rollback disable policy for new requests; drain/fence outstanding leases on owners, keep tombstones and native caps. Never restart production for this experiment.
 Prototype scope: synthetic trusted fixtures, pure decision and transitions, SQLite shadow lease simulation, adapter, tests and benchmark. No real signatures, native hooks, process control, distributed consensus, UI, telemetric collection or dispatch. Production gates above remain requirements.
 
