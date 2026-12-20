@@ -1,0 +1,300 @@
+--- a/src/gateway/methods/core-descriptors.appended.ts
++++ b/src/gateway/methods/core-descriptors.appended.ts
+@@ -45,4 +45,6 @@
+   ["mcp.authStatus", "mcp-auth-status", "operator.read", "2026.11"],
+   ["worktrees.sessionOwners", "worktrees", "operator.write", "2026.12"],
+   ["chat.videoUpload", "chat", "operator.write", "2026.12", OWN_SESSION_WRITE],
++  ["node.balance.get", "nodes", "operator.admin", "2026.12", PROFILE_DEPENDENT],
++  ["node.balance.set", "nodes", "operator.admin", "2026.12", { ...PROFILE_DEPENDENT, ...CONTROL_PLANE_WRITE }],
+ ] as const satisfies readonly CoreGatewayMethodSpecRow[];
+--- a/src/gateway/server-methods/nodes.ts
++++ b/src/gateway/server-methods/nodes.ts
+@@ -1 +1,2 @@
++import { balanceHandlers } from "./nodes.balance.js";
+ import { nodeEventHandlers } from "./nodes.event.js";
+@@ -14,2 +15,3 @@
+ export const nodeHandlers: GatewayRequestHandlers = {
++  ...balanceHandlers,
+   ...nodePairingHandlers,
+--- a/ui/src/pages/systems/systems-page.tsx
++++ b/ui/src/pages/systems/systems-page.tsx
+@@ -38,6 +38,7 @@
+ import { SystemMeasurements } from "./systems-measurements.tsx";
+ import { createSystemsRead } from "./systems-read.ts";
+ import { systemKindLabel, systemName, systemPlatform, systemStatus } from "./systems-sidebar.tsx";
++import { createBalanceEditor } from "./balance-client.ts";
+ import { changeDraft, draftFor, previewPolicy } from "./work-balancer.ts";
+ import type { Systems } from "./systems-state.ts";
+ import "../../styles/systems.css";
+@@ -145,9 +146,19 @@
+   const selectedId = () => props.row?.environment.id ?? "";
+   const draft = () => draftFor(drafts(), selectedId());
+   const change = (value: Parameters<typeof changeDraft>[2]) => {
++    if (balanceState() === "saved") setBalanceState("loaded");
+     const id = selectedId();
+     if (id) setDrafts((previous) => changeDraft(previous, id, value));
+   };
++  const [balanceState, setBalanceState] = createSignal<string>("idle");
++  const [loadedId, setLoadedId] = createSignal("");
++  const balance = createBalanceEditor(selectedId, () => controller().captureBalance(), (value) => {
++    change({ mode: value.mode });
++    if (value.mode === "personal") change({ minutes: value.minutes });
++  }, (value) => {
++    setLoadedId(value === "loaded" || value === "saved" ? selectedId() : "");
++    setBalanceState(value);
++  });
+   const related = createMemo(() => props.row?.sessions);
+   const attachmentIds = createMemo(() => props.row?.environment.worker?.attachedSessionIds);
+   const hasLiveRoster = createMemo(() => !controller().context.sessions.state.resultCached);
+@@ -209,7 +220,7 @@
+               </dl>
+               <h3>{t("systems.telemetry")}</h3>
+               <SystemMeasurements row={row()} controller={controller()} />
+-              <fieldset>
++              <fieldset disabled={balanceState() === "busy"}>
+                 <legend>{t("systems.balanceTitle")}</legend>
+                 <p class="systems-detail-hint">{t("systems.balancePreview")}</p>
+                 <label>
+@@ -231,6 +242,13 @@
+                 <output aria-live="polite">{previewPolicy(draft()) === undefined
+                   ? t("systems.balanceInvalid")
+                   : JSON.stringify(previewPolicy(draft()) ?? {})}</output>
++                <button type="button" onClick={() => void balance()}>{t("systems.balanceLoad")}</button>
++                <button type="button" disabled={loadedId() !== selectedId() || previewPolicy(draft()) === undefined}
++                  onClick={() => void balance(draft())}>{t("systems.balanceSave")}</button>
++                <span role="status">{balanceState() === "conflict" ? t("systems.balanceConflict") :
++                  balanceState() === "failed" ? t("systems.balanceFailed") :
++                  balanceState() === "busy" ? t("systems.balanceBusy") :
++                  loadedId() === selectedId() && balanceState() === "saved" ? t("systems.balanceSaved") : ""}</span>
+               </fieldset>
+               <h3>{t("systems.relatedSessions")}</h3>
+               <p class="systems-detail-hint">{t("systems.relatedHint")}</p>
+--- a/ui/src/pages/systems/systems-state.ts
++++ b/ui/src/pages/systems/systems-state.ts
+@@ -564,6 +564,17 @@
+     },
+     refresh,
+     refreshTelemetry,
++    captureBalance() {
++      const scope = lifecycle.capture();
++      const device = state.selectedId;
++      if (!scope || !active || !connected() || !hasOperatorAdminAccess(context.gateway.snapshot.hello?.auth ?? null)) {
++        return undefined;
++      }
++      return {
++        current: () => active && current() && lifecycle.isCurrent(scope) && state.selectedId === device,
++        request: (method: string, params: Record<string, unknown>) => scope.client.request<unknown>(method, params),
++      };
++    },
+     enableHostDesktop,
+     subscribe: listeners.subscribe,
+   };
+--- a/ui/src/i18n/locales/en-systems.ts
++++ b/ui/src/i18n/locales/en-systems.ts
+@@ -5,7 +5,13 @@
+   systems: {
+     title: "Systems",
+     balanceTitle: "Adaptive Work Balancer",
+-    balancePreview: "Preview only. Closing Details clears drafts. No jobs or settings change.",
++    balancePreview: "Owner only. Load replaces your draft. Saving stores a preference, not a routing change.",
++    balanceLoad: "Load saved profile",
++    balanceSave: "Save profile",
++    balanceConflict: "Profile changed elsewhere. Load again before saving.",
++    balanceFailed: "Profile unavailable. Check owner access and reload.",
++    balanceBusy: "Working…",
++    balanceSaved: "Profile saved.",
+     balanceMode: "Device profile",
+     balanceOff: "Off",
+     balancePersonal: "Personal — pause on activity",
+--- /dev/null
++++ b/src/gateway/server-methods/nodes.balance.ts
+@@ -0,0 +1,120 @@
++import { createHash } from "node:crypto";
++import path from "node:path";
++import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
++import { GATEWAY_OWNER_PROFILE_ID } from "../../../packages/gateway-protocol/src/schema/user-profile-constants.js";
++import { resolveStateDir } from "../../config/state-dir.js";
++import { listNodePairing } from "../../infra/device-pairing-node.js";
++import { withFileLock } from "../../infra/file-lock.js";
++import { JsonFileReadError, readJsonSync, writeJsonSync } from "../../infra/json-files.js";
++import { readGatewayRequestMutationAuthority } from "./session-mutation-guards.js";
++import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
++
++type Policy = null | { mode: "always-on" } | { mode: "personal"; idleMinutes: number };
++type Row = { revision: number; policy: Policy };
++
++function exact(value: unknown, keys: string[]): value is Record<string, unknown> {
++  return !!value && typeof value === "object" && !Array.isArray(value) &&
++    Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
++}
++
++function validPolicy(p: unknown): p is Policy {
++  return p === null || (exact(p, ["mode"]) && p.mode === "always-on") ||
++    (exact(p, ["mode", "idleMinutes"]) && p.mode === "personal" &&
++      typeof p.idleMinutes === "number" && Number.isInteger(p.idleMinutes) &&
++      p.idleMinutes >= 1 && p.idleMinutes <= 1440);
++}
++
++function revision(value: unknown): value is number {
++  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
++}
++
++function readRow(file: string): Row {
++  let row: unknown;
++  try {
++    row = readJsonSync(file, { maxBytes: 2048 });
++  } catch (error) {
++    if (error instanceof JsonFileReadError && (error.cause as NodeJS.ErrnoException)?.code === "ENOENT") {
++      return { revision: 0, policy: null };
++    }
++    throw error;
++  }
++  if (!exact(row, ["revision", "policy"]) || !revision(row.revision) ||
++      row.revision === 0 || !validPolicy(row.policy)) {
++    throw new Error("Invalid balance state");
++  }
++  return { revision: row.revision, policy: row.policy };
++}
++
++class Refused extends Error {}
++
++function balance(write: boolean): GatewayRequestHandler {
++  return async (options) => {
++    const { client, params, respond } = options;
++    const authority = readGatewayRequestMutationAuthority(options);
++    function check() {
++      if (!client || client.invalidated || client.connectionSignal?.aborted ||
++          client.internal?.authenticatedOperator !== true ||
++          client.internal.authenticatedControlUi !== true || client.internal.controlUiAdmin !== true ||
++          client.internal.syntheticClient || client.internal.agentRuntimeIdentity ||
++          client.isDeviceTokenAuth !== true || client.recoveryScope ||
++          client.authenticatedUserProfile?.profileId !== GATEWAY_OWNER_PROFILE_ID ||
++          options.hasCurrentClientAuthority?.() !== true || options.signal?.aborted) {
++        throw new Refused();
++      }
++      authority.assertCurrent();
++    }
++    let result: Row | { conflict: true };
++    try {
++      check();
++      const { device, expected, policy } = params;
++      if (!exact(params, write ? ["device", "expected", "policy"] : ["device"]) ||
++          typeof device !== "string" ||
++          (device !== "gateway" && !/^node:[a-zA-Z0-9_-]{1,128}$/.test(device)) ||
++          (write && (!revision(expected) || !validPolicy(policy)))) {
++        throw new Refused();
++      }
++      const digest = createHash("sha256").update(device).digest("hex");
++      const file = path.join(resolveStateDir(), "work-balance-" + digest + ".json");
++      result = await withFileLock(file, {
++        retries: { retries: 6, factor: 2, minTimeout: 10, maxTimeout: 200 },
++        stale: 30000, staleRecovery: "fail-closed",
++      }, async (): Promise<Row | { conflict: true }> => {
++        check();
++        if (device !== "gateway" &&
++            !(await listNodePairing()).paired.some((node) => "node:" + node.nodeId === device)) {
++          throw new Refused();
++        }
++        check();
++        const row = readRow(file);
++        if (!write) {
++          return row;
++        }
++        if (row.revision !== expected) {
++          return { conflict: true };
++        }
++        if (!validPolicy(policy) || !revision(row.revision + 1)) {
++          throw new Refused();
++        }
++        const next = { policy, revision: row.revision + 1 };
++        // No await between final transport/mutation checks and this bounded atomic write.
++        check();
++        writeJsonSync(file, next);
++        return next;
++      });
++      check();
++    } catch (error) {
++      const refused = error instanceof Refused;
++      respond(false, undefined, errorShape(
++        refused ? ErrorCodes.INVALID_REQUEST : ErrorCodes.UNAVAILABLE,
++        refused ? "Balance request denied or invalid" : "Balance settings unavailable",
++      ));
++      return;
++    }
++    respond(true, result);
++  };
++}
++
++export const balanceHandlers: GatewayRequestHandlers = {
++  "node.balance.get": balance(false),
++  "node.balance.set": balance(true),
++};
+--- /dev/null
++++ b/ui/src/pages/systems/balance-client.ts
+@@ -0,0 +1,66 @@
++import { draftFor, previewPolicy } from "./work-balancer.ts";
++
++type Draft = ReturnType<typeof draftFor>;
++type Scope = { current: () => boolean; request: (method: string, params: Record<string, unknown>) => Promise<unknown> };
++
++function decode(value: unknown): { draft: Draft; revision: number } {
++  const row = value as { revision: number; policy: null | { mode: string; idleMinutes?: number } };
++  if (!Number.isSafeInteger(row?.revision) || row.revision < 0) {
++    throw new Error("Invalid revision");
++  }
++  const p = row.policy;
++  const draft: Draft = p === null ? { mode: "off", minutes: "15" } :
++    p.mode === "always-on" ? { mode: "always-on", minutes: "15" } :
++    { mode: "personal", minutes: String(p.idleMinutes) };
++  if (p !== null && p.mode !== "always-on" && (p.mode !== "personal" ||
++      !Number.isInteger(p.idleMinutes) || !previewPolicy(draft))) {
++    throw new Error("Invalid policy");
++  }
++  return { revision: row.revision, draft };
++}
++
++export function createBalanceEditor(
++  selected: () => string, capture: () => Scope | undefined,
++  apply: (draft: Draft) => void,
++  status: (value: "busy" | "loaded" | "saved" | "conflict" | "failed") => void,
++) {
++  let loaded: { device: string; scope: Scope; revision: number } | undefined;
++  let busy = false;
++  return async (draft?: Draft) => {
++    if (busy) {
++      return;
++    }
++    const device = selected();
++    const prior = loaded;
++    const policy = draft ? previewPolicy(draft) : undefined;
++    const scope = draft ? prior?.scope : capture();
++    loaded = undefined;
++    if (!device || !scope?.current() || (draft && (device !== prior?.device || policy === undefined))) {
++      status("failed");
++      return;
++    }
++    busy = true;
++    status("busy");
++    try {
++      const result = draft
++        ? await scope.request("node.balance.set", { device, policy, expected: prior?.revision })
++        : await scope.request("node.balance.get", { device });
++      if (!scope.current() || selected() !== device) {
++        status("failed");
++        return;
++      }
++      if ((result as { conflict?: boolean })?.conflict === true) {
++        status("conflict");
++        return;
++      }
++      const row = decode(result);
++      loaded = { device, scope, revision: row.revision };
++      apply(row.draft);
++      status(draft ? "saved" : "loaded");
++    } catch {
++      status("failed");
++    } finally {
++      busy = false;
++    }
++  };
++}
