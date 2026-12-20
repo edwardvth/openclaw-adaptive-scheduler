@@ -1,3 +1,4 @@
+import {threshold} from './policy.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {rank} from './rank.mjs'
 import {transition} from './lifecycle.mjs'
@@ -8,9 +9,10 @@ const fresh=(t,n)=>nat(t)&&t<=n&&n-t<=30
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
 const live=x=>['reserved','running','paused','uncertain'].includes(x.state)
 const managed=h=>h.type==='laptop'
-function healthy(h,n){
+function healthy(h,n,profiles){
+ const delay=threshold(profiles,h.id)
  if(!fresh(h.at,n)||!fresh(h.capAt,n)||h.online!==true)return 'stale'
- if(managed(h)&&(!fresh(h.activityAt,n)||!nat(h.idle)||h.idle<600))return 'activity'
+ if(delay&&(!fresh(h.activityAt,n)||!nat(h.idle)||h.idle<delay))return 'activity'
  if(![h.free,h.commit,h.slots,h.cpu].every(nat)||h.cpu>100)return 'invalid'
 }
 function authorized(h,j){
@@ -28,7 +30,7 @@ function capacity(h,leases){
  }
  return Math.min(ram,commit)-(managed(h)?2048:1536)
 }
-export function choose(j,s,rows,history={},weights={ram:1,slots:1,cpu:1}){
+export function choose(j,s,rows,history={},weights={ram:1,slots:1,cpu:1},profiles){
  const reasons={},options=[],needs=new Map()
  const busy=rows.filter(live)
  const capped=busy.filter(x=>x.kind===j.kind).length+s.used[j.kind]>=(j.kind==='session'?6:4)
@@ -37,7 +39,7 @@ export function choose(j,s,rows,history={},weights={ram:1,slots:1,cpu:1}){
   const peaks=[...(history[j.cls+':'+h.type]??[])].sort((a,b)=>a-b)
   const need=Math.max(j.mib,Math.ceil((peaks[Math.ceil(peaks.length*.95)-1]??512)*1.2))
   const slots=h.slots-leases.length
-  let why=!authorized(h,j)?'policy':healthy(h,s.now)??(capped?'lane':slots<=0?'slots':null)
+  let why=!authorized(h,j)?'policy':healthy(h,s.now,profiles)??(capped?'lane':slots<=0?'slots':null)
   if(!why){
    const headroom=capacity(h,leases)-need
    if(headroom<0)why='memory'
@@ -51,7 +53,9 @@ export function choose(j,s,rows,history={},weights={ram:1,slots:1,cpu:1}){
  return {host:best.id,score:best.score,need:needs.get(best.id),reasons}
 }
 export class Shadow{
- constructor(path=':memory:',weights){
+ constructor(path=':memory:',weights,profiles={}){
+  this.profiles=structuredClone(profiles)
+  for(const k of Object.keys(this.profiles))threshold(this.profiles,k)
   this.weights=weights
   this.db=new DatabaseSync(path)
   this.db.exec("PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS lab(id INTEGER PRIMARY KEY, data TEXT)")
@@ -94,10 +98,17 @@ export class Shadow{
  }
  drain(d,s){
   for(const r of d.rows)if(r.state==='queued'){
-   const p=choose(r,s,d.rows,d.history,this.weights)
+   const p=choose(r,s,d.rows,d.history,this.weights,this.profiles)
    Object.assign(r,p)
    if(p.host)Object.assign(r,{state:transition(r.state,'reserve'),fence:++d.seq,until:s.now+20,type:s.hosts.find(h=>h.id===p.host).type})
   }
+ }
+ ready(r,d,s,event){
+    const h=s.hosts.find(h=>h.id===r.host)
+    const leases=d.rows.filter(x=>live(x)&&x.host===r.host)
+    return !(!h||!authorized(h,r)||healthy(h,s.now,this.profiles)||capacity(h,leases)<0||h.slots<leases.length||
+     d.rows.filter(x=>live(x)&&x.kind===r.kind).length+s.used[r.kind]>(r.kind==='child'?4:6)||
+     (event==='start'&&s.now>=r.until))
  }
  tick(s){
   return this.tx(s,d=>{
@@ -106,8 +117,18 @@ export class Shadow{
     if(r.state==='reserved'&&s.now>=r.until){
      r.state=transition(r.state,'expire')
      for(const k of ['host','fence','until','score','need','type'])delete r[k]
-    }else if(r.state==='running'&&(!h||!authorized(h,r)||healthy(h,s.now))){
-     r.state=transition(r.state,h?.online===true?'activity':'lost')
+    }else if(['running','paused'].includes(r.state)){
+     if(!h||h.online!==true)r.state=transition(r.state,'lost')
+     else if(r.state==='running'){
+      const reason=!authorized(h,r)?'policy':healthy(h,s.now,this.profiles)
+      if(reason){
+       r.state=transition(r.state,'activity')
+       r.auto=reason==='activity';r.pauseSeq=h.seq
+      }
+     }else if(r.auto&&h.seq>r.pauseSeq&&this.ready(r,d,s,'idle')){
+      r.state=transition(r.state,'idle')
+      delete r.auto
+     }
     }
    }
    this.drain(d,s)
@@ -120,12 +141,14 @@ export class Shadow{
    if(!r||r.fence!==fence||['expire','reserve'].includes(event)||typeof event!=='string')throw Error('fence')
    if(r.state==='done'&&event===r.terminal)return r
    if(['idle','start'].includes(event)){
-    const h=s.hosts.find(h=>h.id===r.host)
-    const leases=d.rows.filter(x=>live(x)&&x.host===r.host)
-    if(!h||!authorized(h,r)||healthy(h,s.now)||capacity(h,leases)<0||h.slots<leases.length||
-     d.rows.filter(x=>live(x)&&x.kind===r.kind).length+s.used[r.kind]>(r.kind==='child'?4:6)||
-     (event==='start'&&s.now>=r.until))throw Error('hold')
+    if(!this.ready(r,d,s,event))throw Error('hold')
    }
+   if(event==='activity'&&r.state==='running'){
+    if(!threshold(this.profiles,r.host))return r
+    r.auto=true;r.pauseSeq=d.seen['h:'+r.host].seq
+   }
+   if(event==='idle'&&r.auto&&d.seen['h:'+r.host].seq<=r.pauseSeq)throw Error('hold')
+   if(event==='lost'||event==='idle')delete r.auto
    r.state=transition(r.state,event)
    if(r.state==='done'){
     r.terminal=event

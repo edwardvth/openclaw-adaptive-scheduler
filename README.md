@@ -1,5 +1,20 @@
 # Adaptive Scheduler for OpenClaw
 
+## Try it with an AI assistant
+
+> Download https://github.com/edwardvth/openclaw-adaptive-scheduler into a separate folder, review the files, use Node 24 to run node demo.mjs and the portable tests, then explain the output. Use synthetic inputs only. Don't install a plugin, change OpenClaw settings or touch running agents.
+
+Or run **node demo.mjs** directly from this folder. Edit [devices.json](devices.json) and rerun. No packages, credentials or Gateway required.
+
+| Device profile | On user input | After uninterrupted idle |
+|---|---|---|
+| Personal (default) | Pause managed background work on the next activity sample; block new starts | Resume on that device after 15 minutes by default (1–1440 whole minutes) if still eligible |
+| Always-on | Ignore activity; no idle signal needed | No activity delay; same memory, permission and concurrency checks |
+
+The demo models a personal PC and an always-on server. The host supplies seconds since last input; new input resets that count. Missing or stale personal activity holds work. Paused jobs keep their original host and reservation. Disconnection requires reconciliation, not an automatic retry elsewhere.
+
+This is a simulation, not a skill or installable extension. It does not watch input, suspend processes or affect real agents. Use the third argument to new Shadow(path, weights, profiles) for trusted device-ID settings; use samples(profiles) for the observer with ephemeral ordinal keys. Keep profiles identical across clients. Hardware type controls placement restrictions, not activity policy.
+
 **Independent research prototype. No live routing or OpenClaw installation required.**
 
 A laptop can have six free worker slots and still be the wrong place for a job. What if it has only 2.5 GiB of available memory, or someone just started using it?
@@ -21,4 +36,6 @@ Node.js 24, no dependencies. From the repo root:
 - shadow.mjs: pure choose function and a single SQLite lab ledger. Use synthetic opaque IDs only. The ledger is unbounded and not a distributed lock.
 - rank.mjs and lifecycle.mjs: candidate scoring and state transitions.
 
-The lab uses illustrative 6/4 lane ceilings and a 600-second idle threshold, not proposed universal OpenClaw defaults. Model-assisted development: GPT-6.3 Astra, Claude Haiku and Gemini via AGY. Not affiliated with or endorsed by OpenClaw.
+The lab uses illustrative 6/4 lane ceilings and a configurable 15-minute personal idle threshold, not proposed universal OpenClaw defaults. Model-assisted development: GPT-6.3 Astra, Claude Haiku and Gemini via AGY. Not affiliated with or endorsed by OpenClaw.
+
+[Native Auto lab and pressure results](NATIVE.md) — optional pinned installation, no live routing.

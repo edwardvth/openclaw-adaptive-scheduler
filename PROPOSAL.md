@@ -7,3 +7,5 @@ Is there a supported way for an opt-in diagnostics consumer to compare eligible 
 Alternatives: external monitoring lacks candidate and retry context; reducing concurrency globally also penalizes healthy devices. A plugin using existing diagnostics would be preferable to new core API surface.
 
 Prior work: #136882 and #136893 closed for inactivity; #84758 closed unmerged. A standalone synthetic lab tests eligibility, memory accounting and recovery. Before filing: check current release, include a redacted reproduction and verified SDK gap, and link only publicly accessible evidence.
+
+Follow-up, not part of the observer patch: owner-selected Always-on or Personal devices with configurable uninterrupted idle (15 minutes by default), host-side pause acknowledgement and same-device recovery. The [standalone prototype](https://github.com/edwardvth/openclaw-adaptive-scheduler) simulates both policies. It does not demonstrate live suspension. Would maintainers prefer an official extension for policy with only observation and capability contracts in core?

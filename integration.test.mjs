@@ -15,7 +15,7 @@ test('opt-in, no live action',()=>{
  assert.equal(d.action,'unchanged');assert.equal(d.shadow.host,'pc')
 })
 test('hard gates',()=>{
- for(const patch of [{native:false},{sandbox:false},{freeTier:false},{at:69},{capAt:101},{idle:599},{activityAt:60},{idle:null},{online:false},{free:3071},{slots:0},{commit:3071},{cpu:NaN}]){
+ for(const patch of [{native:false},{sandbox:false},{freeTier:false},{at:69},{capAt:101},{idle:899},{activityAt:60},{idle:null},{online:false},{free:3071},{slots:0},{commit:3071},{cpu:NaN}]){
  assert.equal(new Shadow().submit(job(),snap([host(patch)])).state,'queued',JSON.stringify(patch))
  }
  for(const patch of [{visible:false},{worktree:false},{portable:false},{allowed:['edge']}])

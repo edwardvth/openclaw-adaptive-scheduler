@@ -1,0 +1,4 @@
+{
+  "pc": {"mode":"personal","idleMinutes":15},
+  "edge": {"mode":"always-on"}
+}

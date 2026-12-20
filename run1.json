@@ -1,0 +1,43 @@
+{
+  "seed": 12192026,
+  "attempts": 2000,
+  "eligible": 1963,
+  "nativeAccepted": 1896,
+  "nativeBelowFloor": 972,
+  "nativeActive": 305,
+  "weightedAccepted": 896,
+  "weightedBelowFloor": 0,
+  "weightedActive": 0,
+  "changedFinal": 440,
+  "holds": {
+    "unknown": 254,
+    "hold": 491,
+    "lane": 234
+  },
+  "weightedFailures": 88,
+  "syntheticFalseHolds": 118,
+  "traceMismatches": 0,
+  "shadow": {
+    "accepted": 1963,
+    "dropped": 0,
+    "errors": 0,
+    "expired": 0,
+    "failed": 67,
+    "retried": 183,
+    "finalDiff": 538,
+    "comparable": 947,
+    "unknown": 254,
+    "memory": 262,
+    "hold": 491,
+    "lane": 234,
+    "weight": 189,
+    "active": 113,
+    "same": 420,
+    "pending": 0
+  },
+  "hookMs": {
+    "pairs": 4096,
+    "p95": 0.00479999999993197,
+    "p99": 0.009023999999953958
+  }
+}
