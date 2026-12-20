@@ -1,0 +1,72 @@
+{
+  "node": "v24.23.0",
+  "arch": "arm64",
+  "replay": [
+    {
+      "patch": {},
+      "baseline": "pc",
+      "adaptive": "pc",
+      "reasons": {}
+    },
+    {
+      "patch": {
+        "idle": 0
+      },
+      "baseline": "pc",
+      "adaptive": "edge",
+      "reasons": {
+        "pc": "activity"
+      }
+    },
+    {
+      "patch": {
+        "free": 2500
+      },
+      "baseline": "pc",
+      "adaptive": "edge",
+      "reasons": {
+        "pc": "memory"
+      }
+    },
+    {
+      "patch": {
+        "at": 50
+      },
+      "baseline": "pc",
+      "adaptive": "edge",
+      "reasons": {
+        "pc": "stale"
+      }
+    },
+    {
+      "patch": {
+        "commit": 2200
+      },
+      "baseline": "pc",
+      "adaptive": "edge",
+      "reasons": {
+        "pc": "memory"
+      }
+    },
+    {
+      "patch": {
+        "slots": 0
+      },
+      "baseline": "edge",
+      "adaptive": "edge",
+      "reasons": {
+        "pc": "slots"
+      }
+    }
+  ],
+  "twoHostPure": {
+    "n": 10000,
+    "p50us": 2.623999999997295,
+    "p95us": 4.736000000008289
+  },
+  "sqliteMemorySubmitCancel": {
+    "n": 100,
+    "p50us": 680.9059999999931,
+    "p95us": 1436.0210000000109
+  }
+}
