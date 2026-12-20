@@ -53,3 +53,56 @@ test('restart, stale writer, device reorder, fresh activity and unchanged native
  assert.equal(result.stats.accepted,0)
  assert.deepEqual(result.trace,await replay(hosts))
 })
+
+test('pinned Auto: grant revocation before dispatch and between retries never falls through',async t=>{
+ const a=owner()
+ a.devices.add("c")
+ const s=ownerStore(":memory:",()=>a)
+ t.after(()=>s.close())
+ for(const id of a.devices)s.write(id,draft('always-on'),0)
+ for(const stage of ['prepare','profile','grant','lifetime']){
+  for(const afterCalls of stage==='prepare'?[0]:[0,1]){
+   const request={...job,checkWorkerHooks:true,revoke:{stage,afterCalls}}
+   const hosts=[host('a',{retry:true}),host("b"),host("c")]
+   const {trace,stats}=await ownerShadow(s,hosts,request)
+   assert.deepEqual(trace,await replay(hosts,{request}))
+   assert.deepEqual(trace.plan,["a","b","c"])
+   assert.equal(trace.error,'fixture revoked: '+stage)
+   assert.deepEqual(trace.calls,afterCalls?['a']:[])
+   assert.equal(trace.releases,stage==='prepare'?0:1)
+   assert.equal(stats.failed,1)
+   assert.equal(stats.comparable,0)
+   assert.equal(stats.pending,0)
+  }
+ }
+})
+
+test('pinned Auto: slot race at first attempt and retry preserves order and cleanup',async t=>{
+ const a=owner()
+ a.devices.add('c')
+ const s=ownerStore(':memory:',()=>a)
+ t.after(()=>s.close())
+ for(const id of a.devices)s.write(id,draft('always-on'),0)
+ for(const kind of ['session','child']){
+  const request={...job,kind,worktree:true,used:kind==='session'?5:3}
+  for(const [first,expected] of [[{pendingAtAttempt:3},['c']],[{retry:true},['a','c']]]){
+   const hosts=[host('a',first),host('b',{pendingAtAttempt:3}),host('c',{pendingAtAttempt:2})]
+   const {trace,stats}=await ownerShadow(s,hosts,request)
+   assert.deepEqual(trace,await replay(hosts,{request}))
+   assert.deepEqual(trace.order,['a','b','c'])
+   assert.deepEqual(trace.calls,expected)
+   assert.equal(trace.final,'c')
+   assert.equal(trace.releases,1)
+   assert.equal(stats.finalDiff,1)
+   assert.equal(stats.comparable,1)
+   assert.equal(stats.pending,0)
+  }
+ }
+ const hosts=['a','b','c'].map(id=>host(id,{pendingAtAttempt:3}))
+ const {trace,stats}=await ownerShadow(s,hosts,job)
+ assert.deepEqual(trace,await replay(hosts))
+ assert.deepEqual(trace.calls,[])
+ assert.match(trace.error,/at-capacity/)
+ assert.equal(trace.releases,1)
+ assert.equal(stats.failed,1)
+})

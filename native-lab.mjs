@@ -60,7 +60,9 @@ export async function replay(hosts,{watch,weighted=false,policy=weighted?"weight
   const calls=[],u={sessionId:'fixture',sessionKey:'key',agentId:'a'}
   const n={nodeRegistry:new Map(),workerEnvironmentService:service}
   const x={consumesWorkerSlot:request.consumesWorkerSlot,requiredNodeCommands:[]}
-  const pending=id=>lookup(id).pending
+  // The pinned selector reads pending first; the native retry loop checks it again.
+  const pending=(id,sessionId)=>sessionId===u.sessionId
+    ? lookup(id).pendingAtAttempt??lookup(id).pending : lookup(id).pending
   const selected=await native.selectDevicePlacementCandidates({
     environments:hosts.map(h=>({id:'node:'+h.id,type:'node',sessionHost:true,status:h.disconnected?'offline':'available',
       issues:h.update?[{code:'update-required'}]:[]})),
@@ -91,9 +93,23 @@ export async function replay(hosts,{watch,weighted=false,policy=weighted?"weight
     S=[first,...safe.filter(id=>id!==first)].slice(0,limit)
   }
   const trace={order,plan:S,calls,grants:0,releases:0}
-  const o={prepareWorkerGrant:()=>({assertCurrent(){},release(){trace.releases++}})}
+  // Synthetic revocations exercise the pinned authorization wrapper and catch path.
+  // No tokens, client session or external grant service.
+  const check=stage=>{
+    if(request.revoke?.stage===stage && request.revoke.afterCalls===calls.length)
+      throw new api.SessionMutationAuthorizationChangedError('fixture revoked: '+stage)
+  }
+  const o={prepareWorkerGrant:()=>{
+    check('prepare')
+    return {assertCurrent:()=>check('grant'),assertLifetimeCurrent:()=>check('lifetime'),
+      release(){trace.releases++}}
+  }}
   const d={getPendingDeviceDispatchCount:pending,dispatch(e,notify,auth){
     auth()
+    if(request.checkWorkerHooks){
+      auth.assertWorkerGrant()
+      auth.assertWorkerLifetime()
+    }
     calls.push(e.deviceId)
     const h=lookup(e.deviceId)
     if(h.fatal)throw Error('fatal')
@@ -106,7 +122,7 @@ export async function replay(hosts,{watch,weighted=false,policy=weighted?"weight
     return {deviceId:e.deviceId}
   }}
   try{
-    const out=await native.run({o,T:{deviceId:S[0]},assertCloudProfileAllowed(){trace.grants++},
+    const out=await native.run({o,T:{deviceId:S[0]},assertCloudProfileAllowed(){trace.grants++;check('profile')},
       _:true,S,n,y:'openclaw',b:'worker-turn',x,c:{},d,f:u.sessionId,u,w:{kind:'fixture'}})
     trace.final=out.placement.deviceId
   }catch(e){trace.error=e.message}
