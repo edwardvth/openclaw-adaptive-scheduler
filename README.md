@@ -32,6 +32,7 @@ Node.js 24, no dependencies. From the repo root:
 [Example output](benchmark.json) covers six synthetic new-job scenarios and two microbenchmarks. With 2,500 MiB free, a 1,024 MiB job and a 2,048 MiB floor, the laptop fails the memory check despite spare slots. The lab selects another permitted candidate. Paused jobs stay on their original host. These scenarios do not establish production speedups, crash prevention or real-world placement accuracy.
 
 ## Explore
+- [Native Systems preview](native/README.md) — source patch for device profiles, not live controls.
 - [Design RFC](RFC.md) · [Next phase](PHASE2.md) · [Draft upstream issue](PROPOSAL.md)
 - bench.mjs and fixtures.mjs: sample inputs and side-by-side decisions.
 - adapter.mjs: simulated slot baseline, not a native hook. Never import synchronous lab storage into the Gateway.

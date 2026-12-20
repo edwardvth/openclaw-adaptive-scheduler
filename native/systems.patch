@@ -1,0 +1,101 @@
+--- a/ui/src/pages/systems/systems-page.tsx
++++ b/ui/src/pages/systems/systems-page.tsx
+@@ -10,4 +10,5 @@
+   createMemo,
+   createOptimistic,
++  createSignal,
+   latest,
+   onSettled,
+@@ -38,4 +39,5 @@
+ import { createSystemsRead } from "./systems-read.ts";
+ import { systemKindLabel, systemName, systemPlatform, systemStatus } from "./systems-sidebar.tsx";
++import { changeDraft, draftFor, previewPolicy } from "./work-balancer.ts";
+ import type { Systems } from "./systems-state.ts";
+ import "../../styles/systems.css";
+@@ -140,4 +142,11 @@
+ function SystemsDetails(props: { controller: Systems; row?: SystemsInventoryRow }) {
+   const controller = () => props.controller;
++  const [drafts, setDrafts] = createSignal<ReturnType<typeof changeDraft>>(new Map());
++  const selectedId = () => props.row?.environment.id ?? "";
++  const draft = () => draftFor(drafts(), selectedId());
++  const change = (value: Parameters<typeof changeDraft>[2]) => {
++    const id = selectedId();
++    if (id) setDrafts((previous) => changeDraft(previous, id, value));
++  };
+   const related = createMemo(() => props.row?.sessions);
+   const attachmentIds = createMemo(() => props.row?.environment.worker?.attachedSessionIds);
+@@ -201,4 +210,27 @@
+               <h3>{t("systems.telemetry")}</h3>
+               <SystemMeasurements row={row()} controller={controller()} />
++              <fieldset>
++                <legend>{t("systems.balanceTitle")}</legend>
++                <p class="systems-detail-hint">{t("systems.balancePreview")}</p>
++                <label>
++                  {t("systems.balanceMode")}
++                  <select class="settings-select" onChange={(e) => change({ mode: e.currentTarget.value })}>
++                    <option value="off" selected={draft().mode === "off"}>{t("systems.balanceOff")}</option>
++                    <option value="personal" selected={draft().mode === "personal"}>{t("systems.balancePersonal")}</option>
++                    <option value="always-on" selected={draft().mode === "always-on"}>{t("systems.balanceAlways")}</option>
++                  </select>
++                </label>
++                <Show when={draft().mode === "personal"}>
++                  <label>
++                    {t("systems.balanceMinutes")}
++                    <input type="number" required min="1" max="1440" step="1"
++                      value={draft().minutes}
++                      onInput={(e) => change({ minutes: e.currentTarget.value })} />
++                  </label>
++                </Show>
++                <output aria-live="polite">{previewPolicy(draft()) === undefined
++                  ? t("systems.balanceInvalid")
++                  : JSON.stringify(previewPolicy(draft()) ?? {})}</output>
++              </fieldset>
+               <h3>{t("systems.relatedSessions")}</h3>
+               <p class="systems-detail-hint">{t("systems.relatedHint")}</p>
+--- a/ui/src/i18n/locales/en-systems.ts
++++ b/ui/src/i18n/locales/en-systems.ts
+@@ -5,4 +5,12 @@
+   systems: {
+     title: "Systems",
++    balanceTitle: "Adaptive Work Balancer",
++    balancePreview: "Preview only. Closing Details clears drafts. No jobs or settings change.",
++    balanceMode: "Device profile",
++    balanceOff: "Off",
++    balancePersonal: "Personal — pause on activity",
++    balanceAlways: "Always-on — ignore activity",
++    balanceMinutes: "Resume after idle minutes",
++    balanceInvalid: "Enter 1 to 1440 whole minutes.",
+     inventory: "Devices",
+     search: "Find a device…",
+--- /dev/null
++++ b/ui/src/pages/systems/work-balancer.ts
+@@ -0,0 +1,29 @@
++type Draft = { mode: "off" | "personal" | "always-on"; minutes: string };
++
++export function draftFor(drafts: ReadonlyMap<string, Draft>, id: string): Draft {
++  return drafts.get(id) ?? { mode: "off", minutes: "15" };
++}
++
++export function previewPolicy(draft: Draft) {
++  if (draft.mode === "off") return null;
++  if (draft.mode === "always-on") return { mode: draft.mode };
++  const idleMinutes = Number(draft.minutes);
++  if (draft.mode !== "personal" || !/^\d+$/.test(draft.minutes) || idleMinutes < 1 || idleMinutes > 1440) {
++    return undefined;
++  }
++  return { mode: draft.mode, idleMinutes };
++}
++
++export function changeDraft(
++  drafts: ReadonlyMap<string, Draft>,
++  id: string,
++  change: { mode: string } | { minutes: string },
++) {
++  const next = new Map(drafts);
++  const current = draftFor(drafts, id);
++  if ("minutes" in change) next.set(id, { ...current, minutes: change.minutes });
++  else if (change.mode === "personal" || change.mode === "always-on") {
++    next.set(id, { ...current, mode: change.mode });
++  } else next.delete(id);
++  return next;
++}
