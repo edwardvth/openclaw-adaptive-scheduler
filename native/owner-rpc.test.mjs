@@ -20,8 +20,8 @@ function compile(name,symbol,bindings){
  return Function(...Object.keys(bindings),'"use strict";\n'+js+'\nreturn '+symbol)(...Object.values(bindings))
 }
 const editor=compile('balance-client.ts','createBalanceEditor',{previewPolicy})
-const owner=()=>({recoveryScope:'synthetic-hello-scope',authenticatedUserProfile:{profileId:'gateway-owner'},isDeviceTokenAuth:true,
- internal:{authenticatedOperator:true,authenticatedControlUi:true,controlUiAdmin:true}})
+const owner=()=>({recoveryScope:'synthetic-hello-scope',authenticatedUserProfile:{profileId:'gateway-owner'},isDeviceTokenAuth:false,connect:{device:{id:'d1'}},
+ internal:{authenticatedOperator:true,authenticatedControlUi:true,controlUiAdmin:true,operatorDeviceTokenIdentity:{deviceId:'d1',key:'k'}}})
 const device='node:one', personal={mode:'personal',idleMinutes:19},always={mode:'always-on'}
 const set={device,expected:0,policy:personal}
 function setup(t){
@@ -60,7 +60,7 @@ test('catalog registers both admin methods and marks writes as control plane',()
 test('deny anonymous, non-owner admin, unverified, synthetic, revoked and spoofed identity',async t=>{
  const {env,get,save,dir}=setup(t)
  for(const client of [null,{}, {...owner(),authenticatedUserProfile:{profileId:'other'}},
-    {...owner(),isDeviceTokenAuth:false},{...owner(),invalidated:true},
+    {...owner(),internal:{...owner().internal,operatorDeviceTokenIdentity:null}},{...owner(),connect:{device:{id:'d2'}}},{...owner(),connect:{}},{...owner(),invalidated:true},
     ...['authenticatedOperator','authenticatedControlUi','controlUiAdmin','syntheticClient','agentRuntimeIdentity']
      .map(k=>({...owner(),internal:{...owner().internal,[k]:!owner().internal[k]}}))]){
    env.client=client

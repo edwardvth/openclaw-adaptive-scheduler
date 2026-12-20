@@ -35,9 +35,16 @@ test("owner device admission and persistent balance across server restart", asyn
        if(!hello.ok)throw Error("initial login "+hello.error?.code)
        deviceToken=(hello.payload as any)?.auth?.deviceToken
        if(!deviceToken)throw Error("no test token issued")
-       expect((await rpcReq(first,"node.balance.get",{device:"gateway"})).ok).toBe(false)
+       // Shared token plus a signed, paired device is the real Control UI path: accepted.
+       expect((await rpcReq(first,"node.balance.get",{device:"gateway"})).ok).toBe(true)
        first.close()
-       console.log("AWB shared-only RPC refused")
+       console.log("AWB shared token + paired device accepted")
+       // Shared token without any device identity: refused at handshake or by the handler.
+       const bare=await open()
+       const bareHello=await connectReq(bare,{client,token,device:null,browserOrigin:origin})
+       if(bareHello.ok)expect((await rpcReq(bare,"node.balance.get",{device:"gateway"})).ok).toBe(false)
+       bare.close()
+       console.log("AWB shared-only (no device) refused",bareHello.ok?"by handler":"at handshake")
      }
      const ws=await open()
      const login=await connectReq(ws,{client,deviceToken,skipDefaultAuth:true,browserOrigin:origin})
