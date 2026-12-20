@@ -1,8 +1,9 @@
-# Adaptive Scheduler for OpenClaw
+# Work Balancer for OpenClaw
 
+Work Balancer helps decide which device should take a background job and when a personal computer should give control back to its owner.
 ## Try it with an AI assistant
 
-> Download https://github.com/edwardvth/openclaw-adaptive-scheduler into a separate folder, review the files, use Node 24 to run node demo.mjs and the portable tests, then explain the output. Use synthetic inputs only. Don't install a plugin, change OpenClaw settings or touch running agents.
+> Download https://github.com/edwardvth/openclaw-work-balancer into a separate folder, review the files, use Node 24 to run node demo.mjs and the portable tests, then explain the output. Use synthetic inputs only. Don't install a plugin, change OpenClaw settings or touch running agents.
 
 Or run **node demo.mjs** directly from this folder. Edit [devices.json](devices.json) and rerun. No packages, credentials or Gateway required.
 
