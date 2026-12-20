@@ -1,11 +1,7 @@
 // Synthetic fixture only. No Gateway, live inventory, external page or persistent browser.
-import {readFileSync,existsSync,mkdtempSync,rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
-import {spawn} from 'node:child_process'
+import {readFileSync} from 'node:fs'
+import {chromium} from './chromium.mjs'
 import {createRequire} from 'node:module'
-import {once} from 'node:events'
-import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import {ownerStore} from './owner-store.mjs'
 const ts=createRequire(import.meta.url)(process.env.AWB_TS || 'typescript')
@@ -70,40 +66,13 @@ function fixture(){
  }
 }
 const code="("+fixture.toString().replace("const panel=mount(props)",()=>compiled.outputText+";const panel=mount(props)")+")()"
-const exe=[process.env.AWB_BROWSER,'/usr/bin/chromium',...['ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'].flatMap(k=>
- ['Microsoft/Edge/Application/msedge.exe','Google/Chrome/Application/chrome.exe'].map(p=>join(process.env[k]||'',p)))].find(p=>p&&existsSync(p))
-assert.ok(exe,'Chromium executable missing')
-const dir=mkdtempSync(join(tmpdir(),'awb-browser-'))
 const store=ownerStore(':memory:',()=>({gateway:'lab',owner:'one',isOwner:true,devices:new Set(['a','b'])}))
-const child=spawn(exe,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--disable-extensions','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:'ignore'})
-let socket
-try{
- const file=join(dir,'DevToolsActivePort')
- for(let i=0;i<150&&!existsSync(file)&&child.exitCode===null;i++)await delay(100)
- const port=Number(readFileSync(file,'utf8').split('\n')[0])
- const base='http://127.0.0.1:'+port
- const page=await (await fetch(base+'/json/new?about:blank',{method:'PUT'})).json()
- socket=new WebSocket(page.webSocketDebuggerUrl)
- await once(socket,'open',{signal:AbortSignal.timeout(5000)})
- let seq=0
- async function call(method,params={}){
-  const id=++seq
-  socket.send(JSON.stringify({method,params,id}))
-  const signal=AbortSignal.timeout(5000)
-  for(;;){
-   const [msg]=await once(socket,'message',{signal})
-   const res=JSON.parse(msg.data)
-   if(res.id!==id)continue
-   if(res.error||res.result.exceptionDetails)throw Error(JSON.stringify(res))
-   return res.result
-  }
- }
- const run=async expression=>(await call('Runtime.evaluate',{expression,returnByValue:true})).result.value
+try {await chromium(async ({run,call,delay})=>{
  const state=async (action,expected)=>assert.deepEqual(await run(action+';lab.state()'),expected,action)
  const off=['off',null,null,'{}']
  const personal=n=>['personal',String(n),true,JSON.stringify({mode:'personal',idleMinutes:n})]
  const always=['always-on',null,null,'{"mode":"always-on"}']
- console.log((await call('Browser.getVersion')).product)
+
  await run(code)
  await state('void 0',off)
  await state('lab.mode("personal")',personal(15))
@@ -132,10 +101,4 @@ try{
  assert.equal(store.write('a',await run('lab.draft()'),2).policy,null)
  await state('lab.mode("personal")',personal(15))
  console.log('PASS modes, idle bounds, device switching, reload reset, fixture save/restore, stale conflict, Off reset')
-}finally{
- store.close()
- if(socket?.readyState===1)socket.send(JSON.stringify({id:999,method:'Browser.close'}))
- socket?.close()
- if(child.exitCode===null)await once(child,'exit',{signal:AbortSignal.timeout(4000)}).catch(()=>child.kill())
- rmSync(dir,{recursive:true,force:true,maxRetries:5})
-}
+})}finally{store.close()}
