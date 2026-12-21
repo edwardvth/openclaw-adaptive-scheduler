@@ -1,3 +1,4 @@
+// Lab harness for one personal two-host setup (local `heavy`/`lw` job tools, not part of OpenClaw).
 // Read-only shadow observation against the two real hosts, using disposable no-op jobs.
 // It never changes routing, caps, pause policy or the scheduler: jobs go through the normal
 // `heavy run` path and the shadow decision is only recorded next to the real placement.
@@ -47,7 +48,7 @@ function laptop(now){
   const at=Math.min(now,j.ts), act=now-(j.idle_watcher_age_s??1e9)
   return {boot,verifiedBoot:boot,seq:++seq,at,capAt:at,valid:true,online:true,free:j.avail_mb,
     commit:Math.max(0,j.commit_limit_mb-j.commit_used_mb),cpu:j.cpu_pct,idle:j.idle?.idle_s??0,activityAt:act,
-    raw:{availMiB:j.avail_mb,commitFreeMiB:j.commit_limit_mb-j.commit_used_mb,cpu:j.cpu_pct,idleS:j.idle?.idle_s,running:j.runner?.running?.length??0}}
+    raw:{availMiB:j.avail_mb,commitFreeMiB:j.commit_limit_mb-j.commit_used_mb,cpu:j.cpu_pct,ownerIdleOver15m:(j.idle?.idle_s??0)>=900,running:j.runner?.running?.length??0}}
 }
 function heavyRow(id){
   const line=execFileSync(HEAVY,['ls'],{encoding:'utf8',timeout:30000}).split('\n').find(l=>l.startsWith(id+' '))
